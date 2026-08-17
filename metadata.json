@@ -1,0 +1,6 @@
+{
+  "name": "启发式算法与智能优化实验室",
+  "description": "交互式启发式算法与智能优化实验室，集成了数学建模、交互沙盒、GA/SA/ACO/PSO/TS五大算法同场竞技、搜索轨迹与收敛动画、六大应用案例、Python/DEAP代码引擎、AI智能诊断及理论知识图谱。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
