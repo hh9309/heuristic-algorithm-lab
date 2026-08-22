@@ -28,6 +28,7 @@ export const CodeEngineView: React.FC = () => {
   const [popSize, setPopSize] = useState<number>(50);
   const [execMode, setExecMode] = useState<'fast' | 'animated'>('animated');
   const [activeTab, setActiveTab] = useState<'code' | 'terminal' | 'chart' | 'route'>('terminal');
+  const [embedCustomDataset, setEmbedCustomDataset] = useState<boolean>(true);
 
   // 执行引擎状态
   const [isRunning, setIsRunning] = useState<boolean>(false);
@@ -54,7 +55,20 @@ export const CodeEngineView: React.FC = () => {
   const evaluate = (sol: number[]) => evaluateTspTour(sol, distMatrix);
 
   const currentTemplate = CODE_TEMPLATES[activeAlg];
-  const displayCode = codeType === 'python' ? currentTemplate.pythonCode : currentTemplate.deapCode;
+  const rawCode = codeType === 'python' ? currentTemplate.pythonCode : currentTemplate.deapCode;
+  
+  // 动态根据所选算例生成完整可运行脚本
+  const displayCode = embedCustomDataset
+    ? rawCode.replace(
+        /CITIES = \[[\s\S]*?\]/,
+        `# [算例数据] ${currentPreset.name} (${points.length} 城市节点)\nCITIES = ` +
+          JSON.stringify(
+            points.map((p) => ({ id: p.id, name: p.name || `C${p.id}`, x: Math.round(p.x), y: Math.round(p.y) })),
+            null,
+            4
+          )
+      )
+    : rawCode;
 
   // 复制代码
   const handleCopy = () => {
@@ -76,7 +90,7 @@ export const CodeEngineView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${activeAlg.toLowerCase()}_${codeType}_solver.py`;
+    link.download = `${activeAlg.toLowerCase()}_${codeType}_${selectedPresetId}_solver.py`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -592,29 +606,41 @@ export const CodeEngineView: React.FC = () => {
         <div className="lg:col-span-7 space-y-3">
           <div className="bg-slate-950 rounded-lg border border-slate-800 shadow-md overflow-hidden flex flex-col h-[560px]">
             {/* 代码窗口顶部栏 */}
-            <div className="px-3.5 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs text-slate-400 font-mono">
+            <div className="px-3.5 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs text-slate-400 font-mono flex-wrap gap-2">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-red-500/80 inline-block"></span>
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80 inline-block"></span>
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80 inline-block"></span>
                 <span className="ml-1 text-slate-200 font-semibold text-[11px]">
-                  {activeAlg.toLowerCase()}_{codeType}_solver.py
+                  {activeAlg.toLowerCase()}_{codeType}_{selectedPresetId}_solver.py
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800/60 font-sans">
+                  已包含 main 入口·可直接运行
                 </span>
               </div>
               <div className="flex items-center gap-2">
+                <label className="flex items-center gap-1 text-[11px] text-slate-300 font-sans cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={embedCustomDataset}
+                    onChange={(e) => setEmbedCustomDataset(e.target.checked)}
+                    className="rounded border-slate-700 text-blue-600 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>嵌入当前算例点位</span>
+                </label>
                 <button
                   onClick={handleCopy}
-                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+                  className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] flex items-center gap-1 transition-colors cursor-pointer border border-slate-700"
                 >
                   {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  <span>{copied ? '已复制' : '复制代码'}</span>
+                  <span>{copied ? '已复制代码' : '复制代码'}</span>
                 </button>
                 <button
                   onClick={handleDownload}
-                  className="px-2 py-1 rounded bg-blue-900/50 hover:bg-blue-800/60 text-blue-300 text-[11px] flex items-center gap-1 transition-colors cursor-pointer border border-blue-700/50"
+                  className="px-2 py-1 rounded bg-blue-900/60 hover:bg-blue-800/80 text-blue-200 text-[11px] flex items-center gap-1 transition-colors cursor-pointer border border-blue-700/60"
                 >
                   <Download className="w-3 h-3" />
-                  <span>下载 .py</span>
+                  <span>下载 .py 脚本</span>
                 </button>
               </div>
             </div>
@@ -624,6 +650,17 @@ export const CodeEngineView: React.FC = () => {
               <pre className="whitespace-pre">
                 <code>{displayCode}</code>
               </pre>
+            </div>
+
+            {/* 代码视窗底部独立运行提示条 */}
+            <div className="px-3 py-1.5 bg-slate-900/90 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400 font-mono">
+              <div className="flex items-center gap-1.5 text-emerald-400">
+                <Sparkles className="w-3 h-3" />
+                <span>独立运行支持: 终端执行 `python {activeAlg.toLowerCase()}_{codeType}_solver.py` 即可求解</span>
+              </div>
+              <div className="text-slate-500">
+                依赖: {codeType === 'python' ? 'numpy' : 'deap, numpy'}
+              </div>
             </div>
           </div>
         </div>

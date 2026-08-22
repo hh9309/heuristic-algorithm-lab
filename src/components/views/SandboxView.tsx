@@ -13,6 +13,8 @@ import { JspGantt } from '../visualizers/JspGantt';
 import { Bpp3dCanvas } from '../visualizers/Bpp3dCanvas';
 import { PortfolioCanvas } from '../visualizers/PortfolioCanvas';
 import { CaseConvergenceChart } from '../visualizers/CaseConvergenceChart';
+import { DataExportModal } from '../common/DataExportModal';
+import { ExportDataPayload } from '../../utils/dataExporter';
 import {
   evaluateTspTour,
   buildDistanceMatrix,
@@ -35,10 +37,12 @@ import {
   Award,
   Sparkles,
   Layers,
+  Download,
 } from 'lucide-react';
 
 export const SandboxView: React.FC = () => {
   const [activeType, setActiveType] = useState<ProblemType>('TSP');
+  const [isExportModalOpen, setIsExportModalOpen] = useState<boolean>(false);
 
   // TSP 沙盒状态
   const [tspPoints, setTspPoints] = useState<Point2D[]>(TSP_PRESETS[0].points);
@@ -425,6 +429,88 @@ export const SandboxView: React.FC = () => {
     portHistory,
   ]);
 
+  // 构造导出数据载荷
+  const currentExportPayload: ExportDataPayload = React.useMemo(() => {
+    if (activeType === 'TSP') {
+      const bestDist = evaluateTspTour(tspBestTour, tspDistMatrix);
+      return {
+        problemType: 'TSP',
+        title: '旅行商问题 (TSP) 拓扑与路径数据',
+        tspData: {
+          points: tspPoints,
+          distanceMatrix: tspDistMatrix,
+          bestTour: tspBestTour,
+          bestDistance: bestDist,
+        },
+      };
+    } else if (activeType === 'VRP') {
+      const evalRes = evaluateVrp(vrpBestOrder, vrpCusts, vrpDepot, vrpCapacity, vrpDistMatrix);
+      return {
+        problemType: 'VRP',
+        title: '多车辆路径问题 (CVRPTW) 配送中枢与客户数据',
+        vrpData: {
+          depot: vrpDepot,
+          customers: vrpCusts,
+          capacity: vrpCapacity,
+          bestOrder: vrpBestOrder,
+          bestCost: evalRes.totalCost,
+        },
+      };
+    } else if (activeType === 'JSP') {
+      const evalRes = evaluateJsp(jspBestSeq, jspData.jobs, jspData.machineCount);
+      return {
+        problemType: 'JSP',
+        title: '车间作业调度问题 (JSP) 工序工时矩阵数据',
+        jspData: {
+          jobs: jspData.jobs,
+          machineCount: jspData.machineCount,
+          bestSequence: jspBestSeq,
+          bestMakespan: evalRes.makespan,
+        },
+      };
+    } else if (activeType === 'BPP3D') {
+      const evalRes = evaluate3dPacking(bppBestOrder, bppBoxes, bppContainer);
+      return {
+        problemType: 'BPP3D',
+        title: '三维集装箱装箱问题 (3D-BPP) 容器与货箱数据',
+        bpp3dData: {
+          container: bppContainer,
+          boxes: bppBoxes,
+          bestOrder: bppBestOrder,
+          bestFillRate: evalRes.fillRate,
+        },
+      };
+    } else {
+      const evalRes = evaluatePortfolio(portBestWeights, portfolioAssets);
+      return {
+        problemType: 'PORTFOLIO',
+        title: 'Markowitz 资产组合优化与收益风险数据',
+        portfolioData: {
+          assets: portfolioAssets,
+          bestWeights: portBestWeights,
+          bestSharpe: evalRes.sharpe,
+        },
+      };
+    }
+  }, [
+    activeType,
+    tspPoints,
+    tspDistMatrix,
+    tspBestTour,
+    vrpDepot,
+    vrpCusts,
+    vrpCapacity,
+    vrpDistMatrix,
+    vrpBestOrder,
+    jspData,
+    jspBestSeq,
+    bppContainer,
+    bppBoxes,
+    bppBestOrder,
+    portfolioAssets,
+    portBestWeights,
+  ]);
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-10">
       {/* 顶部问题类型切换与控制 */}
@@ -451,52 +537,64 @@ export const SandboxView: React.FC = () => {
           ))}
         </div>
 
-        {/* 顶部右侧：通用求解动画控制器 */}
-        <div className="flex items-center gap-2 bg-white p-1 rounded-xl border border-slate-200 shadow-2xs">
+        {/* 顶部右侧：通用求解动画控制器与下载数据功能 */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* 下载数据到本地功能按钮 */}
           <button
-            onClick={() => setIsSolving(!isSolving)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${
-              isSolving
-                ? 'bg-amber-500 hover:bg-amber-600 text-white'
-                : 'bg-blue-600 hover:bg-blue-700 text-white'
-            }`}
+            onClick={() => setIsExportModalOpen(true)}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
+            title="下载当前问题数据到本地 (JSON / CSV / TSPLIB / Solomon / Taillard / Python)"
           >
-            {isSolving ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-            <span>{isSolving ? '暂停' : iteration === 0 ? '启动迭代求解动画' : '继续求解'}</span>
+            <Download className="w-3.5 h-3.5 text-emerald-600" />
+            <span>下载数据到本地</span>
           </button>
 
-          <button
-            disabled={isSolving || iteration >= maxIters}
-            onClick={stepSandbox}
-            className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold border border-slate-200 disabled:opacity-40 transition-colors cursor-pointer flex items-center gap-1"
-          >
-            <Zap className="w-3 h-3 text-blue-600" />
-            <span>+1代</span>
-          </button>
+          <div className="flex items-center gap-2 bg-white p-1 rounded-xl border border-slate-200 shadow-2xs">
+            <button
+              onClick={() => setIsSolving(!isSolving)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${
+                isSolving
+                  ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                  : 'bg-blue-600 hover:bg-blue-700 text-white'
+              }`}
+            >
+              {isSolving ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+              <span>{isSolving ? '暂停' : iteration === 0 ? '启动迭代求解动画' : '继续求解'}</span>
+            </button>
 
-          <button
-            onClick={handleResetSandbox}
-            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer"
-            title="重置"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
+            <button
+              disabled={isSolving || iteration >= maxIters}
+              onClick={stepSandbox}
+              className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold border border-slate-200 disabled:opacity-40 transition-colors cursor-pointer flex items-center gap-1"
+            >
+              <Zap className="w-3 h-3 text-blue-600" />
+              <span>+1代</span>
+            </button>
 
-          <div className="h-4 w-[1px] bg-slate-200 mx-0.5"></div>
+            <button
+              onClick={handleResetSandbox}
+              className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer"
+              title="重置"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
 
-          {/* 倍速 */}
-          <div className="flex items-center gap-1 text-xs">
-            {[1, 2, 5].map((s) => (
-              <button
-                key={s}
-                onClick={() => setSpeed(s)}
-                className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold cursor-pointer ${
-                  speed === s ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'
-                }`}
-              >
-                {s}x
-              </button>
-            ))}
+            <div className="h-4 w-[1px] bg-slate-200 mx-0.5"></div>
+
+            {/* 倍速 */}
+            <div className="flex items-center gap-1 text-xs">
+              {[1, 2, 5].map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setSpeed(s)}
+                  className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold cursor-pointer ${
+                    speed === s ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'
+                  }`}
+                >
+                  {s}x
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -568,6 +666,15 @@ export const SandboxView: React.FC = () => {
                   <strong className="text-blue-600 font-mono font-bold">{currentMetricData.best.toFixed(1)} km</strong>
                 </div>
               </div>
+
+              {/* TSP 专用数据导出入口 */}
+              <button
+                onClick={() => setIsExportModalOpen(true)}
+                className="w-full py-2 px-3 rounded-lg text-xs font-semibold bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer border border-blue-200"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>导出当前 TSP 城市坐标与距离数据</span>
+              </button>
             </div>
 
             {/* 迭代收敛过程图 */}
@@ -638,6 +745,14 @@ export const SandboxView: React.FC = () => {
                     </strong>
                   </div>
                 </div>
+
+                <button
+                  onClick={() => setIsExportModalOpen(true)}
+                  className="w-full py-2 px-3 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer border border-emerald-200"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>导出 VRP 配送中心与客户数据</span>
+                </button>
               </div>
             </div>
 
@@ -681,15 +796,22 @@ export const SandboxView: React.FC = () => {
                 initialBest={currentMetricData.init}
               />
             </div>
-            <div className="lg:col-span-8 bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between">
+            <div className="lg:col-span-8 bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between flex-wrap gap-3">
               <div className="space-y-1">
                 <h4 className="text-xs font-bold text-slate-800">车间排程工期实时监控</h4>
                 <p className="text-xs text-slate-500">
                   当前最优排程完工期 (Makespan): <strong className="text-purple-700 font-mono">{currentMetricData.best} 小时</strong>（共 {jspData.jobs.length} 个工件，{jspData.machineCount} 台机床）
                 </p>
               </div>
-              <div className="text-right">
-                <span className="text-xs text-slate-400 font-mono">迭代代数: {iteration} 代</span>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-slate-400 font-mono">迭代: {iteration} 代</span>
+                <button
+                  onClick={() => setIsExportModalOpen(true)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-50 hover:bg-purple-100 text-purple-700 transition-colors flex items-center gap-1 cursor-pointer border border-purple-200"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>导出工序数据</span>
+                </button>
               </div>
             </div>
           </div>
@@ -715,6 +837,14 @@ export const SandboxView: React.FC = () => {
                 <div>当前利用率：<strong className="font-mono text-emerald-700 font-bold">{currentMetricData.best.toFixed(1)}%</strong></div>
                 <div className="text-[11px] text-emerald-600">已装载货物：{evaluate3dPacking(bppBestOrder, bppBoxes, bppContainer).placedBoxes.length} / {bppBoxes.length} 件</div>
               </div>
+
+              <button
+                onClick={() => setIsExportModalOpen(true)}
+                className="w-full py-2 px-3 rounded-lg text-xs font-semibold bg-cyan-50 hover:bg-cyan-100 text-cyan-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer border border-cyan-200"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>导出 3D 容器与货箱尺寸数据</span>
+              </button>
             </div>
 
             <div className="h-[230px]">
@@ -743,6 +873,16 @@ export const SandboxView: React.FC = () => {
       {/* 投资组合模式 */}
       {activeType === 'PORTFOLIO' && (
         <div className="space-y-6">
+          <div className="flex justify-end">
+            <button
+              onClick={() => setIsExportModalOpen(true)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 transition-colors flex items-center gap-1.5 cursor-pointer border border-amber-200 shadow-2xs"
+            >
+              <Download className="w-3.5 h-3.5 text-amber-700" />
+              <span>导出资产配置标的、收益率与权重数据</span>
+            </button>
+          </div>
+
           <div className="h-[240px] max-w-4xl mx-auto">
             <CaseConvergenceChart
               history={portHistory}
@@ -763,6 +903,13 @@ export const SandboxView: React.FC = () => {
           />
         </div>
       )}
+
+      {/* 数据导出与下载到本地模态窗 */}
+      <DataExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        payload={currentExportPayload}
+      />
     </div>
   );
 };
